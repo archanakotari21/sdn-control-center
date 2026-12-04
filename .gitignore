@@ -5,3 +5,16 @@ frontend/node_modules/
 frontend/dist/
 sdn_control_center.db
 .vscode/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Local databases and backups
+*.db
+*.sqlite
+*.sqlite3
+
+# Python test and cache files
+.pytest_cache/

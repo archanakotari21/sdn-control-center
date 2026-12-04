@@ -1,26 +1,22 @@
 
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from database import Base, engine, SessionLocal
+from models import IntentRecord
 from intent_schema import NetworkIntent
 from intent_parser import parse_intent
-from database import SessionLocal, engine, Base
-from models import IntentRecord
 from policy_engine import check_policy
 from mock_controller import apply_intent
-
-
-# Create database tables
-Base.metadata.create_all(bind=engine)
 
 
 # Create FastAPI application
 app = FastAPI(title="AI-Driven SDN Control Center")
 
 
-# Enable CORS for the React frontend
+# Enable CORS for React frontend
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -33,12 +29,11 @@ app.add_middleware(
 )
 
 
-# Request model for natural-language intents
-class NaturalLanguageRequest(BaseModel):
-    text: str = Field(min_length=1, pattern=r".*\S.*")
+# Create database tables if they do not exist
+Base.metadata.create_all(bind=engine)
 
 
-# Database session dependency
+# Database connection
 def get_db():
     db = SessionLocal()
     try:
@@ -47,55 +42,65 @@ def get_db():
         db.close()
 
 
-# Save an approved intent in the database
-def save_intent(intent: NetworkIntent, db: Session):
-    db_intent = IntentRecord(**intent.model_dump())
-
-    db.add(db_intent)
-    db.commit()
-    db.refresh(db_intent)
-
-    return {
-        "id": db_intent.id,
-        "intent_type": db_intent.intent_type,
-        "source_host": db_intent.source_host,
-        "destination_host": db_intent.destination_host,
-        "bandwidth_mbps": db_intent.bandwidth_mbps,
-        "max_latency_ms": db_intent.max_latency_ms,
-        "description": db_intent.description,
-    }
+# Request model for natural-language input
+class IntentRequest(BaseModel):
+    text: str
 
 
-# Check, save, and apply an intent
+# Process and save an intent
 def process_intent(intent: NetworkIntent, db: Session):
 
-    # 1. Check policy before saving or applying
+    # Check policy
     policy_result = check_policy(intent)
 
+    # Apply controller action only if policy allows
+    controller_result = None
+
+    if policy_result["allowed"]:
+        controller_result = apply_intent(intent)
+
+    # Determine intent status
     if not policy_result["allowed"]:
-        raise HTTPException(
-            status_code=403,
-            detail={
-                "message": "Network intent rejected by policy",
-                "policy": policy_result,
-            },
-        )
+        status = "rejected"
+    elif controller_result and controller_result["success"]:
+        status = "applied"
+    else:
+        status = "controller_failed"
 
-    # 2. Save the approved intent
-    saved_intent = save_intent(intent, db)
+    # Save intent in database
+    record = IntentRecord(
+        intent_type=intent.intent_type,
+        source_host=intent.source_host,
+        destination_host=intent.destination_host,
+        bandwidth_mbps=intent.bandwidth_mbps,
+        max_latency_ms=intent.max_latency_ms,
+        description=intent.description,
+        policy_allowed=policy_result["allowed"],
+        policy_reason=policy_result["reason"],
+        controller_success=(
+            controller_result["success"] if controller_result else None
+        ),
+        controller_action=(
+            controller_result["action"] if controller_result else None
+        ),
+        status=status,
+    )
 
-    # 3. Apply the intent through the mock controller
-    controller_result = apply_intent(intent)
+    db.add(record)
+    db.commit()
+    db.refresh(record)
 
     return {
-        "message": "Intent approved and processed",
+        "id": record.id,
+        "message": "Intent processed successfully",
+        "intent": intent.model_dump(mode="json"),
         "policy": policy_result,
-        "intent": saved_intent,
         "controller": controller_result,
+        "status": status,
     }
 
 
-# Home route
+# Home endpoint
 @app.get("/")
 def home():
     return {
@@ -104,55 +109,81 @@ def home():
     }
 
 
-# Create intent directly
-@app.post("/intents")
+# Submit a structured intent
+@app.post("/intent")
 def create_intent(
     intent: NetworkIntent,
     db: Session = Depends(get_db),
 ):
-    return process_intent(intent, db)
+    result = process_intent(intent, db)
+
+    if not result["policy"]["allowed"]:
+        raise HTTPException(
+            status_code=403,
+            detail=result["policy"]["reason"]
+        )
+
+    return result
 
 
-# Parse natural language and create an intent
+# Submit a natural-language intent
 @app.post("/intents/parse")
-def parse_and_create_intent(
-    request: NaturalLanguageRequest,
+def parse_network_intent(
+    request: IntentRequest,
     db: Session = Depends(get_db),
 ):
     try:
-        intent = parse_intent(request.text)
+        parsed = parse_intent(request.text)
+        result = process_intent(parsed, db)
+
+        if not result["policy"]["allowed"]:
+            raise HTTPException(
+                status_code=403,
+                detail=result["policy"]["reason"]
+            )
+
+        return result
 
     except ValueError as error:
-        raise HTTPException(
-            status_code=400,
-            detail=str(error),
-        ) from error
-
-    return process_intent(intent, db)
+        raise HTTPException(status_code=400, detail=str(error))
 
 
-# Get all saved intents
+# Retrieve saved intents
 @app.get("/intents")
-def list_intents(db: Session = Depends(get_db)):
+def get_intents(db: Session = Depends(get_db)):
 
-    intents = (
+    records = (
         db.query(IntentRecord)
-        .order_by(IntentRecord.id)
+        .order_by(IntentRecord.id.desc())
         .all()
     )
 
+    return [
+        {
+            "id": record.id,
+            "intent_type": record.intent_type,
+            "source_host": record.source_host,
+            "destination_host": record.destination_host,
+            "bandwidth_mbps": record.bandwidth_mbps,
+            "max_latency_ms": record.max_latency_ms,
+            "description": record.description,
+            "policy_allowed": record.policy_allowed,
+            "policy_reason": record.policy_reason,
+            "controller_success": record.controller_success,
+            "controller_action": record.controller_action,
+            "status": record.status,
+        }
+        for record in records
+    ]
+
+
+# Clear saved intents
+@app.delete("/intents")
+def clear_intents(db: Session = Depends(get_db)):
+
+    db.query(IntentRecord).delete()
+    db.commit()
+
     return {
-        "total": len(intents),
-        "intents": [
-            {
-                "id": item.id,
-                "intent_type": item.intent_type,
-                "source_host": item.source_host,
-                "destination_host": item.destination_host,
-                "bandwidth_mbps": item.bandwidth_mbps,
-                "max_latency_ms": item.max_latency_ms,
-                "description": item.description,
-            }
-            for item in intents
-        ],
+        "message": "All intents cleared successfully"
     }

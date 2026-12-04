@@ -48,7 +48,7 @@ function App() {
       const data = await response.json();
       setIntents(Array.isArray(data) ? data : data.intents || []);
       setBackendOnline(true);
-    } catch (err) {
+    } catch {
       setBackendOnline(false);
       setError("Could not load intents. Check your backend.");
     }
@@ -89,7 +89,7 @@ function App() {
       setResult(data);
       setRequest("");
       await loadIntents();
-    } catch (err) {
+    } catch {
       setError(err.message);
     } finally {
       setLoading(false);
