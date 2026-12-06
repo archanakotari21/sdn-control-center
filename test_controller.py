@@ -4,9 +4,9 @@ from mock_controller import apply_intent
 
 intent = NetworkIntent(
     intent_type="bandwidth_guarantee",
-    source_host="host1",
-    destination_host="host2",
-    bandwidth_mbps=100,
+    source_host="h1",
+    destination_host="h2",
+    bandwidth_mbps=5,
 )
 
 result = apply_intent(intent)

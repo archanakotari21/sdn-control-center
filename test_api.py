@@ -1,4 +1,3 @@
-
 from fastapi.testclient import TestClient
 
 from main import app
@@ -15,7 +14,7 @@ def test_valid_english_intent():
     response = client.post(
         "/intents/parse",
         json={
-            "text": "Connect host1 to host2 with 100 Mbps bandwidth"
+            "text": "Connect h1 to h2 with 5 Mbps bandwidth"
         },
     )
 
@@ -29,7 +28,7 @@ def test_policy_rejects_same_host():
     response = client.post(
         "/intents/parse",
         json={
-            "text": "Connect host1 to host1 with 100 Mbps bandwidth"
+            "text": "Connect h1 to h1 with 5 Mbps bandwidth"
         },
     )
 
