@@ -15,8 +15,8 @@ const policyRules = [
   {
     number: "02",
     title: "Bandwidth Limit",
-    description: "Requested bandwidth must not exceed 1000 Mbps.",
-    condition: "Maximum bandwidth: 1000 Mbps",
+    description: "Requested bandwidth must not exceed 8 Mbps.",
+    condition: "Maximum bandwidth: 8 Mbps",
     icon: "↗",
   },
   {
@@ -89,14 +89,15 @@ function App() {
       setResult(data);
       setRequest("");
       await loadIntents();
-    } catch {
-      setError(err.message);
+    } catch (err) {
+      setError(err.message || "Something went wrong");
     } finally {
       setLoading(false);
     }
   }
 
   function renderIntentTable() {
+
     if (intents.length === 0) {
       return (
         <div className="empty-state">
@@ -544,7 +545,7 @@ function App() {
                 id="intent-request"
                 value={request}
                 onChange={(event) => setRequest(event.target.value)}
-                placeholder="Example: Connect host1 to host2 with 100 Mbps bandwidth"
+                placeholder="Example: Connect h1 to h2 with 5 Mbps bandwidth"
                 rows={4}
               />
 
@@ -582,7 +583,7 @@ function App() {
               <span className="example-icon">✦</span>
               <div>
                 <strong>Try an example</strong>
-                <p>Connect host1 to host2 with 100 Mbps bandwidth</p>
+                <p>Connect h1 to h2 with 5 Mbps bandwidth</p>
               </div>
 
               <button
@@ -590,7 +591,7 @@ function App() {
                 className="use-example"
                 onClick={() =>
                   setRequest(
-                    "Connect host1 to host2 with 100 Mbps bandwidth"
+                    "Connect h1 to h2 with 5 Mbps bandwidth"
                   )
                 }
               >

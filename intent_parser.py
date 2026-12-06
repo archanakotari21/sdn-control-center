@@ -1,38 +1,38 @@
-
 import re
 
 from intent_schema import NetworkIntent
 
 
 def parse_intent(text: str) -> NetworkIntent:
-    """Convert a simple English network request into a structured intent."""
+    """Convert an English network request into a structured intent."""
 
     text = text.lower().strip()
 
     # Identify the intent type
     if "isolate" in text or "block" in text:
         intent_type = "isolation"
-    elif "bandwidth" in text:
-        intent_type = "bandwidth_guarantee"
-    elif "latency" in text:
-        intent_type = "latency"
     elif "resilien" in text or "backup" in text:
         intent_type = "resilience"
+    elif "latency" in text:
+        intent_type = "latency"
+    elif "bandwidth" in text or "mbps" in text:
+        intent_type = "bandwidth_guarantee"
     else:
         intent_type = "connectivity"
 
-    # Find source and destination hosts
-    hosts = re.findall(r"host[\w-]*\d[\w-]*", text)
+
+    # Find hosts h1 through h8
+    hosts = re.findall(r"\bh[1-8]\b", text)
 
     if len(hosts) < 2:
         raise ValueError(
-            "Please mention two hosts, such as host1 and host2."
+            "Please mention two valid hosts, such as h1 and h2."
         )
 
     source_host = hosts[0]
     destination_host = hosts[1]
 
-    # Find bandwidth, if supplied
+    # Find bandwidth
     bandwidth_mbps = None
     bandwidth_match = re.search(
         r"(\d+(?:\.\d+)?)\s*mbps",
@@ -42,7 +42,7 @@ def parse_intent(text: str) -> NetworkIntent:
     if bandwidth_match:
         bandwidth_mbps = float(bandwidth_match.group(1))
 
-    # Find maximum latency, if supplied
+    # Find maximum latency
     max_latency_ms = None
     latency_match = re.search(
         r"(\d+(?:\.\d+)?)\s*ms",
